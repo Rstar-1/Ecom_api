@@ -29,7 +29,7 @@ const invalidateBlogCaches = () => {
   cache.invalidate("blog_categories_counts");
   cache.invalidate("blog_categories_status_counts");
 };
-import { CREATOR_POPULATE, getCreatorOrAdminFilter, resolveUserObjectId } from "../roles/role.helpers";
+import { CREATOR_POPULATE, getCreatorOrAdminFilter, getVendorStrictFilter, resolveUserObjectId } from "../roles/role.helpers";
 import { uploadBase64ToGitHub } from "../../integrations/github";
 import type { BlogBody, BlogListQuery } from "./blog.types";
 
@@ -117,7 +117,10 @@ export const getBlogs = async (query: BlogListQuery = {}) => {
         ...searchFilter(query.search, ["id", "blogName", "description", "shortDesc"]),
       };
 
-      const creatorScope = await getCreatorOrAdminFilter(query.userId || query.createdBy);
+      const vendorQuery = (query as any).mobile || (query as any).vendorMobile || (query as any).vendor;
+      const creatorScope = vendorQuery
+        ? await getVendorStrictFilter(vendorQuery)
+        : await getCreatorOrAdminFilter(query.userId || query.createdBy);
       if (creatorScope) {
         if (filter.$or) {
           const searchOr = filter.$or;

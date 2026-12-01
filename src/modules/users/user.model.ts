@@ -16,6 +16,7 @@ const userSchema = new Schema(
     documents: { type: Schema.Types.Mixed, default: null },
     role: { type: String, trim: true, lowercase: true, default: "customer" },
     roleId: { type: Schema.Types.ObjectId, ref: "Role", required: false },
+    clientKey: { type: String, trim: true, default: null },
     loginAttempts: { type: Number, default: 0 },
     isActive: { type: Boolean, default: true },
     isDeleted: { type: Boolean, default: false },

@@ -5,6 +5,10 @@ export interface UserListQuery extends ListQuery {
   roleId?: string;
   role?: string;
   rolename?: string;
+  userId?: string;
+  createdBy?: string;
+  vendorMobile?: string;
+  clientKey?: string;
 }
 
 export interface UpdateUserBody {
@@ -19,6 +23,7 @@ export interface UpdateUserBody {
   roleId?: string;
   rolename?: string;
   role?: string;
+  clientKey?: string | null;
   isActive?: boolean | string;
   isOtpVerified?: boolean | string;
   isDeleted?: boolean | string;

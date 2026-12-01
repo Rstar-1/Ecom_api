@@ -19,7 +19,7 @@ const leadSchema = new Schema(
       trim: true,
     },
     products: {
-      type: [{ type: Schema.Types.ObjectId, ref: "Product" }],
+      type: [Schema.Types.Mixed],
       default: [],
     },
     quantity: {
@@ -37,6 +37,7 @@ const leadSchema = new Schema(
     isDeleted: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     vendorBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    clientKey: { type: String, trim: true, default: null },
   },
   withVirtuals
 );
@@ -46,6 +47,7 @@ aliasVirtual(leadSchema, "mobileNumber", "mobile");
 aliasVirtual(leadSchema, "emailAddress", "email");
 aliasVirtual(leadSchema, "publishedStatus", "isActive");
 aliasVirtual(leadSchema, "VendorBy", "vendorBy");
+aliasVirtual(leadSchema, "ClientKey", "clientKey");
 leadSchema.virtual("requirementDetails").get(function () {
   return this.notes || this.description;
 });

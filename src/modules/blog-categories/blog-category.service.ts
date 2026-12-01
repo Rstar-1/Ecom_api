@@ -20,7 +20,7 @@ import {
   toNumber,
   type Filter,
 } from "../../utils";
-import { CREATOR_POPULATE, getCreatorOrAdminFilter, resolveUserObjectId } from "../roles/role.helpers";
+import { CREATOR_POPULATE, getCreatorOrAdminFilter, getVendorStrictFilter, resolveUserObjectId } from "../roles/role.helpers";
 import type { BlogCategoryBody, BlogCategoryListQuery } from "./blog-category.types";
 
 const categoryName = (data: BlogCategoryBody) => str(data.categoryName || data.name);
@@ -123,7 +123,10 @@ export const getBlogCategories = async (query: BlogCategoryListQuery = {}) => {
     query as Record<string, unknown>,
     async () => {
       const filter: Filter = { ...baseListFilter(query), ...searchFilter(query.search, ["id", "categoryName"]) };
-      const creatorScope = await getCreatorOrAdminFilter(query.userId || query.createdBy);
+      const vendorQuery = (query as any).mobile || (query as any).vendorMobile || (query as any).vendor;
+      const creatorScope = vendorQuery
+        ? await getVendorStrictFilter(vendorQuery)
+        : await getCreatorOrAdminFilter(query.userId || query.createdBy);
       if (creatorScope) {
         if (filter.$or) {
           const searchOr = filter.$or;

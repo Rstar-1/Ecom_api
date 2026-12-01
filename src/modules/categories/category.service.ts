@@ -20,7 +20,7 @@ import {
   toNumber,
   type Filter,
 } from "../../utils";
-import { CREATOR_POPULATE, getCreatorOrAdminFilter, resolveUserObjectId } from "../roles/role.helpers";
+import { CREATOR_POPULATE, getCreatorOrAdminFilter, getVendorStrictFilter, resolveUserObjectId } from "../roles/role.helpers";
 import { uploadBase64ToGitHub } from "../../integrations/github";
 import type { CategoryBody, CategoryListQuery } from "./category.types";
 
@@ -143,7 +143,10 @@ export const getCategories = async (query: CategoryListQuery = {}) => {
     query as Record<string, unknown>,
     async () => {
       const filter: Filter = { ...baseListFilter(query), ...searchFilter(query.search, ["id", "categoryName", "description"]) };
-      const creatorScope = await getCreatorOrAdminFilter(query.userId || query.createdBy);
+      const vendorQuery = (query as any).mobile || (query as any).vendorMobile || (query as any).vendor;
+      const creatorScope = vendorQuery
+        ? await getVendorStrictFilter(vendorQuery)
+        : await getCreatorOrAdminFilter(query.userId || query.createdBy);
       if (creatorScope) {
         if (filter.$or) {
           const searchOr = filter.$or;

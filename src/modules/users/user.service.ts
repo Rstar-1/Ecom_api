@@ -24,6 +24,7 @@ import {
 } from "../../utils";
 import { resolveRole, ROLE_POPULATE } from "../roles/role.helpers";
 import type { UpdateUserBody, UserListQuery } from "./user.types";
+import type { AuthUser } from "../../types/express";
 
 const userLookup = (identifier: string): Filter =>
   identifierFilter(identifier, (v) => [{ email: v.toLowerCase() }, { mobile: v }]);
@@ -38,29 +39,178 @@ const changeRoleCount = (roleId: unknown, by: 1 | -1) =>
   roleId ? Role.updateOne({ _id: roleId }, { $inc: { count: by } }) : Promise.resolve();
 
 /* ================= LIST ================= */
-export const getUsers = async (query: UserListQuery = {}) => {
+export const getUsers = async (query: UserListQuery = {}, authUser?: AuthUser) => {
+  const cacheKeyObj = {
+    ...query,
+    _authUserId: authUser?.id,
+    _authUserRole: authUser?.role,
+  };
+
   return cache.wrap(
     "users",
-    query as Record<string, unknown>,
+    cacheKeyObj as Record<string, unknown>,
     async () => {
-      const filter: Filter = { ...baseListFilter(query), ...searchFilter(query.search, ["id", "fullname", "email", "mobile"]) };
+      const filter: Filter = {
+        ...baseListFilter(query),
+        ...searchFilter(query.search, ["id", "fullname", "email", "mobile", "clientKey"]),
+      };
 
-      const roleTerm = str(query.roleId || query.role || query.rolename);
-      if (roleTerm && roleTerm !== "all") {
-        const roleDoc = isObjectId(roleTerm)
-          ? { _id: new mongoose.Types.ObjectId(roleTerm) }
-          : await Role.findOne({ $or: [{ rolename: exactCi(roleTerm) }, { id: roleTerm }] }).select("_id").lean();
-        // unknown role -> match nothing
-        filter.roleId = roleDoc?._id ?? new mongoose.Types.ObjectId();
+      // 1. Resolve requesting user to determine role and vendor scope
+      const requestingUserId = authUser?.id || query.userId || query.createdBy;
+      let requestingUserDoc: any = null;
+      if (requestingUserId) {
+        if (isObjectId(requestingUserId)) {
+          requestingUserDoc = await User.findById(requestingUserId).populate("roleId").lean();
+        } else {
+          requestingUserDoc = await User.findOne({
+            $or: [
+              { id: requestingUserId },
+              { email: String(requestingUserId).toLowerCase() },
+              { mobile: requestingUserId },
+            ],
+          })
+            .populate("roleId")
+            .lean();
+        }
+      }
+
+      const requesterRole = String(
+        (requestingUserDoc?.roleId as any)?.rolename ||
+          (requestingUserDoc?.roleId as any)?.name ||
+          requestingUserDoc?.role ||
+          authUser?.role ||
+          ""
+      )
+        .toLowerCase()
+        .trim();
+
+      const permissions =
+        (requestingUserDoc?.roleId as any)?.permissions || authUser?.permissions || [];
+      const isAdmin = Boolean(
+        requesterRole === "admin" ||
+          requesterRole === "dev_admin" ||
+          requesterRole === "devadmin" ||
+          requesterRole === "dev admin" ||
+          requesterRole.includes("admin") ||
+          (Array.isArray(permissions) &&
+            (permissions.includes("Full_Access") || permissions.includes("*")))
+      );
+
+      const isVendor =
+        !isAdmin &&
+        (requesterRole === "vendor" ||
+          requesterRole.includes("vendor") ||
+          Boolean(query.vendorMobile) ||
+          Boolean(query.clientKey));
+
+      let vendorScopeFilter: Filter | null = null;
+
+      if (isVendor) {
+        const vendorMobile = String(
+          requestingUserDoc?.mobile || query.vendorMobile || query.clientKey || ""
+        ).trim();
+        const vendorObjId = requestingUserDoc?._id
+          ? requestingUserDoc._id
+          : authUser?.id && isObjectId(authUser.id)
+          ? new mongoose.Types.ObjectId(authUser.id)
+          : null;
+        const vendorCustomId = requestingUserDoc?.id || authUser?.userId || "";
+
+        const cleanMobile = vendorMobile.replace(/\D/g, "");
+        const last10 = cleanMobile.length >= 10 ? cleanMobile.slice(-10) : cleanMobile;
+        const mobileVariants = Array.from(
+          new Set(
+            [
+              vendorMobile,
+              cleanMobile,
+              last10,
+              `+91${last10}`,
+              `91${last10}`,
+              query.vendorMobile,
+              query.clientKey,
+            ].filter(Boolean)
+          )
+        ) as string[];
+
+        const vendorOrConditions: Filter[] = [];
+
+        // Condition 1: The vendor's own user record
+        if (vendorObjId) {
+          vendorOrConditions.push({ _id: vendorObjId });
+        }
+        if (vendorCustomId) {
+          vendorOrConditions.push({ id: vendorCustomId });
+        }
+        if (vendorMobile) {
+          vendorOrConditions.push({ mobile: vendorMobile });
+        }
+
+        // Condition 2: Users whose clientKey matches this vendor's mobile (or vendor's custom id)
+        if (mobileVariants.length > 0) {
+          vendorOrConditions.push({ clientKey: { $in: mobileVariants } });
+        }
+        if (vendorCustomId) {
+          vendorOrConditions.push({ clientKey: vendorCustomId });
+        }
+        if (vendorObjId) {
+          vendorOrConditions.push({ clientKey: vendorObjId.toString() });
+        }
+
+        vendorScopeFilter = { $or: vendorOrConditions };
+
+        if (filter.$or) {
+          const searchOr = filter.$or;
+          delete filter.$or;
+          filter.$and = [{ $or: searchOr }, vendorScopeFilter];
+        } else {
+          Object.assign(filter, vendorScopeFilter);
+        }
+      } else {
+        const roleTerm = str(query.roleId || query.role || query.rolename);
+        if (roleTerm && roleTerm !== "all") {
+          const roleDoc = isObjectId(roleTerm)
+            ? { _id: new mongoose.Types.ObjectId(roleTerm) }
+            : await Role.findOne({ $or: [{ rolename: exactCi(roleTerm) }, { id: roleTerm }] })
+                .select("_id")
+                .lean();
+          // unknown role -> match nothing
+          filter.roleId = roleDoc?._id ?? new mongoose.Types.ObjectId();
+        }
       }
 
       const paging = readPagination(query, 20, true);
-      const [users, total] = await Promise.all([
-        User.find(filter).populate("roleId", ROLE_POPULATE).sort({ createdAt: -1 }).skip(paging.skip).limit(paging.limit).lean(),
+
+      const activeFilter: Filter = {
+        isDeleted: false,
+        isActive: true,
+        ...(vendorScopeFilter ? vendorScopeFilter : {}),
+      };
+      const inactiveFilter: Filter = {
+        isDeleted: false,
+        isActive: false,
+        ...(vendorScopeFilter ? vendorScopeFilter : {}),
+      };
+      const trashFilter: Filter = {
+        isDeleted: true,
+        ...(vendorScopeFilter ? vendorScopeFilter : {}),
+      };
+
+      const [users, total, active, inactive, trash] = await Promise.all([
+        User.find(filter)
+          .populate("roleId", ROLE_POPULATE)
+          .sort({ createdAt: -1 })
+          .skip(paging.skip)
+          .limit(paging.limit)
+          .lean(),
         User.countDocuments(filter),
+        User.countDocuments(activeFilter),
+        User.countDocuments(inactiveFilter),
+        User.countDocuments(trashFilter),
       ]);
 
-      return pagedResult("users", users, total, paging);
+      const result: any = pagedResult("users", users, total, paging);
+      result.counts = { all: active + inactive, active, inactive, trash };
+      return result;
     },
     30
   );
@@ -105,6 +255,11 @@ export const updateUser = async (identifier: string, data: UpdateUserBody) => {
 
   if (data.isActive !== undefined) user.isActive = toBool(data.isActive);
   if (data.isOtpVerified !== undefined) user.isOtpVerified = toBool(data.isOtpVerified);
+  if (data.clientKey !== undefined) {
+    const assignedRole = String(user.role || (user.roleId as any)?.rolename || "").toLowerCase().trim();
+    const isUserRole = assignedRole === "user" || assignedRole === "customer";
+    user.set("clientKey", isUserRole && data.clientKey ? str(data.clientKey) : null);
+  }
   if (data.isDeleted !== undefined) {
     const willDelete = toBool(data.isDeleted);
     if (willDelete !== user.isDeleted) await changeRoleCount(user.roleId, willDelete ? -1 : 1);

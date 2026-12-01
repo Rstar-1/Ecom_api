@@ -34,7 +34,23 @@ const toSeoType = (value: unknown): SeoType => {
 };
 
 const parseBreadcrumbs = (value: unknown): BreadcrumbInput[] =>
-  parseList<BreadcrumbInput>(value).filter((b) => b && typeof b === "object" && b.label && b.path);
+  parseList<any>(value)
+    .map((b) => {
+      if (!b) return null;
+      if (typeof b === "string") {
+        const idx = b.indexOf(":");
+        return idx !== -1
+          ? { label: b.slice(0, idx).trim(), path: b.slice(idx + 1).trim() }
+          : { label: b.trim(), path: "/" };
+      }
+      if (typeof b === "object") {
+        const label = str(b.label || b.name || b.first);
+        const path = str(b.path || b.value || b.second || b.url);
+        return label && path ? { label, path } : null;
+      }
+      return null;
+    })
+    .filter(Boolean) as BreadcrumbInput[];
 
 const findSeo = async (identifier: string) => {
   const seo = await SEO.findOne(

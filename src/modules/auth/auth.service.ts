@@ -38,6 +38,8 @@ export const registerUser = async (data: RegisterBody, requester?: AuthUser) => 
   if (!fullname) throw AppError.badRequest("Full name is required");
 
   const queryOr = contactOr({ email, mobile });
+  const rawClientKey = str(data.clientKey || (data as any).client_key);
+
   if (queryOr.length > 0) {
     const existing = await User.findOne({ $or: queryOr, isDeleted: false });
     if (existing) {
@@ -49,6 +51,11 @@ export const registerUser = async (data: RegisterBody, requester?: AuthUser) => 
       existing.password = password;
       if (email) existing.email = email;
       if (mobile) existing.mobile = mobile;
+
+      const existingRoleName = String(existing.role || "").toLowerCase().trim();
+      const isExistingUserRole = existingRoleName === "user" || existingRoleName === "customer";
+      existing.clientKey = isExistingUserRole && rawClientKey ? rawClientKey : null;
+
       await existing.save();
       await generateAndSendOtp({ mobile: existing.mobile, email: existing.email, purpose: "REGISTER" });
       return {
@@ -66,6 +73,11 @@ export const registerUser = async (data: RegisterBody, requester?: AuthUser) => 
   const isOtpVerified = privileged && data.isOtpVerified !== undefined ? toBool(data.isOtpVerified) : false;
   const validRoleId = roleDoc?._id && isObjectId(roleDoc._id.toString()) ? roleDoc._id : undefined;
 
+  const assignedRoleName = String(roleDoc?.rolename || roleDoc?.name || data.role || data.rolename || "customer").toLowerCase().trim();
+  const isUserRole = assignedRoleName === "user" || assignedRoleName === "customer";
+  // clientKey is strictly stored for user role only, never for any other role
+  const clientKeyToStore = isUserRole && rawClientKey ? rawClientKey : null;
+
   const user = await User.create({
     ...(privileged && str(data.id) ? { id: str(data.id) } : {}),
     fullname,
@@ -74,6 +86,7 @@ export const registerUser = async (data: RegisterBody, requester?: AuthUser) => 
     password,
     roleId: validRoleId,
     role: roleDoc?.rolename || "customer",
+    clientKey: clientKeyToStore,
     isActive: privileged && data.isActive !== undefined ? toBool(data.isActive) : true,
     isOtpVerified,
     image: data.image ?? "",

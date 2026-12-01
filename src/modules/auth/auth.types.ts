@@ -8,6 +8,7 @@ export interface RegisterBody {
   roleId?: string;
   rolename?: string;
   role?: string;
+  clientKey?: string;
   image?: string;
   /** Array or JSON string (multipart) */
   address?: unknown;

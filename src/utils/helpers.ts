@@ -168,6 +168,9 @@ export interface ListQuery {
   isActive?: string | boolean;
   userId?: string;
   createdBy?: string;
+  mobile?: string;
+  vendorMobile?: string;
+  vendor?: string;
 }
 
 export const baseListFilter = (

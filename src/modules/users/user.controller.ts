@@ -7,7 +7,7 @@ import * as service from "./user.service";
 /* GET /api/users?page=&limit=&search=&role=&isActive=&isDeleted= */
 export const getUsers: ApiHandler<EmptyParams, never, UserListQuery> = async (req, res, next) => {
   try {
-    const data = await service.getUsers(req.query);
+    const data = await service.getUsers(req.query, req.user);
     successResponse(res, data, "Users fetched");
   } catch (error) {
     next(error);

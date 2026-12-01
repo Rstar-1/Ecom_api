@@ -55,6 +55,7 @@ export const uploadFileToGitHub = async (
           Accept: "application/vnd.github.v3+json",
           "User-Agent": "Ecom-Api-Image-Uploader",
         },
+        signal: AbortSignal.timeout(5000),
       });
       if (checkRes.ok) {
         const existingData = (await checkRes.json()) as { sha?: string };
@@ -72,6 +73,7 @@ export const uploadFileToGitHub = async (
         "Content-Type": "application/json",
         "User-Agent": "Ecom-Api-Image-Uploader",
       },
+      signal: AbortSignal.timeout(6000),
       body: JSON.stringify({
         message: `Upload ${cleanFilename} via Ecom API`,
         content: base64Content,
@@ -167,6 +169,7 @@ export const uploadBase64ToGitHub = async (
         "Content-Type": "application/json",
         "User-Agent": "Ecom-Api-Image-Uploader",
       },
+      signal: AbortSignal.timeout(6000),
       body: JSON.stringify({
         message: `Upload ${filename} via Ecom API`,
         content: base64Data,

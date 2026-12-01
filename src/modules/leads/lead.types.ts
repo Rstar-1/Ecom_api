@@ -28,12 +28,18 @@ export interface LeadBody {
   isDeleted?: boolean | string;
   vendorBy?: string | unknown;
   VendorBy?: string | unknown;
+  clientKey?: string;
+  client_key?: string;
+  vendorMobile?: string;
 }
 
 export interface LeadListQuery extends ListQuery {
   publishedStatus?: string;
   severity?: string;
   category?: string;
+  clientKey?: string;
+  vendorMobile?: string;
+  mobile?: string;
 }
 
 export interface DeleteQuery {

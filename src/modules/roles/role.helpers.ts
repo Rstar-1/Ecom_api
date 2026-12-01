@@ -12,6 +12,7 @@ export const PUBLIC_SIGNUP_ROLES: readonly string[] = [
   "product",
   roles.VENDOR,
   roles.CUSTOMER,
+  "user",
   roles.DEV_ADMIN,
 ];
 
@@ -41,6 +42,16 @@ export const resolveRole = async (
         $or: [{ rolename: name }, { name }],
         isDeleted: false,
       });
+      if (!roleDoc && (name === "user" || name === "customer")) {
+        roleDoc = await Role.create({
+          rolename: name,
+          name: name.charAt(0).toUpperCase() + name.slice(1),
+          permissions: ["Full_Access", "*", "dashboard", "view_dashboard"],
+          pages: ["Full_Access", "Dashboard"],
+          isActive: true,
+          isDeleted: false,
+        });
+      }
     }
   }
   if (!roleDoc) {
@@ -190,5 +201,25 @@ export const getCreatorOrAdminFilter = async (
         vendorBy: { $in: [null, undefined] },
       },
     ],
+  };
+};
+
+/**
+ * Strict Vendor Filter:
+ * Resolves the given vendor identifier (mobile number, user ID, email, etc.)
+ * and strictly matches ONLY items assigned to (vendorBy) or created by (createdBy) that vendor.
+ * If an unknown vendor is specified, returns a non-matching condition ({ _id: new ObjectId() }).
+ */
+export const getVendorStrictFilter = async (
+  vendorMobileOrId?: unknown
+): Promise<Filter | null> => {
+  if (!vendorMobileOrId) return null;
+  const userObjectId = await resolveUserObjectId(vendorMobileOrId);
+  if (!userObjectId) {
+    return { _id: new mongoose.Types.ObjectId() };
+  }
+  const userObjId = new mongoose.Types.ObjectId(userObjectId);
+  return {
+    $or: [{ vendorBy: userObjId }, { createdBy: userObjId }],
   };
 };
